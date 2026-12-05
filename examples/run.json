@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-11-27T19:59:39.964302+00:00",
+  "generated_at": "2026-12-05T02:36:02.330015+00:00",
   "start": "20190101",
-  "end": "20261127",
+  "end": "20261204",
   "frequency": "weekly",
   "signal": "prior session close",
   "execution": "next week first session open",
@@ -40,68 +40,73 @@
   "sources": [
     {
       "source": "akshare.bond_cb_info_em",
-      "cache_entries": 13,
-      "last_fetched_at": "2026-11-17T14:36:28.082316+00:00"
+      "cache_entries": 14,
+      "last_fetched_at": "2026-12-05T02:34:44.169432+00:00"
     },
     {
       "source": "akshare.bond_cb_value_analysis_em",
-      "cache_entries": 3,
-      "last_fetched_at": "2026-11-27T19:59:37.096975+00:00"
+      "cache_entries": 4,
+      "last_fetched_at": "2026-12-05T02:35:59.707359+00:00"
     },
     {
       "source": "cninfo.announcements",
-      "cache_entries": 66,
-      "last_fetched_at": "2026-11-27T19:55:09.266471+00:00"
+      "cache_entries": 72,
+      "last_fetched_at": "2026-12-04T19:43:14.289928+00:00"
     },
     {
       "source": "cninfo.issuer_coupons",
-      "cache_entries": 462,
-      "last_fetched_at": "2026-11-27T19:57:21.995178+00:00"
+      "cache_entries": 616,
+      "last_fetched_at": "2026-12-05T02:33:48.291762+00:00"
     },
     {
       "source": "cninfo.issuers",
-      "cache_entries": 3,
-      "last_fetched_at": "2026-11-27T19:55:35.033191+00:00"
+      "cache_entries": 4,
+      "last_fetched_at": "2026-12-05T02:30:23.442022+00:00"
     },
     {
       "source": "cninfo.pdf_text",
-      "cache_entries": 2645,
-      "last_fetched_at": "2026-11-27T19:55:13.197784+00:00"
+      "cache_entries": 2652,
+      "last_fetched_at": "2026-12-04T19:43:19.176954+00:00"
     },
     {
       "source": "eastmoney.redemptions",
-      "cache_entries": 3,
-      "last_fetched_at": "2026-11-27T19:57:25.958568+00:00"
+      "cache_entries": 4,
+      "last_fetched_at": "2026-12-05T02:33:52.816991+00:00"
     },
     {
       "source": "tushare.cb_basic",
-      "cache_entries": 9,
-      "last_fetched_at": "2026-11-27T19:57:31.012530+00:00"
+      "cache_entries": 12,
+      "last_fetched_at": "2026-12-05T02:33:57.506516+00:00"
     },
     {
       "source": "tushare.cb_call",
-      "cache_entries": 6,
-      "last_fetched_at": "2026-11-27T19:57:29.388675+00:00"
+      "cache_entries": 8,
+      "last_fetched_at": "2026-12-05T02:33:55.995061+00:00"
     },
     {
       "source": "tushare.cb_daily",
-      "cache_entries": 451,
-      "last_fetched_at": "2026-11-27T19:53:07.485169+00:00"
+      "cache_entries": 456,
+      "last_fetched_at": "2026-12-04T19:41:12.096722+00:00"
+    },
+    {
+      "source": "tushare.cb_daily.validated",
+      "cache_entries": 97,
+      "last_fetched_at": "2026-12-05T02:29:45.510363+00:00"
     },
     {
       "source": "tushare.cb_share",
-      "cache_entries": 65,
-      "last_fetched_at": "2026-11-27T19:53:18.202818+00:00"
+      "cache_entries": 70,
+      "last_fetched_at": "2026-12-04T19:41:21.142275+00:00"
     },
     {
       "source": "tushare.index_daily",
-      "cache_entries": 10,
-      "last_fetched_at": "2026-11-27T19:53:19.524131+00:00"
+      "cache_entries": 11,
+      "last_fetched_at": "2026-12-04T19:41:22.328475+00:00"
     },
     {
       "source": "tushare.namechange",
-      "cache_entries": 24,
-      "last_fetched_at": "2026-11-27T19:57:41.611062+00:00"
+      "cache_entries": 32,
+      "last_fetched_at": "2026-12-05T02:34:09.563451+00:00"
     },
     {
       "source": "tushare.suspend_d",
@@ -110,24 +115,24 @@
     },
     {
       "source": "tushare.trade_cal",
-      "cache_entries": 14,
-      "last_fetched_at": "2026-11-26T20:05:19.319375+00:00"
+      "cache_entries": 20,
+      "last_fetched_at": "2026-12-04T19:40:56.558120+00:00"
     }
   ],
   "corporate_actions": {
     "start": "20190101",
-    "end": "20261127",
-    "notices": 13978,
-    "coupons": 2577,
-    "risk_events": 11424,
+    "end": "20261204",
+    "notices": 13992,
+    "coupons": 2583,
+    "risk_events": 11432,
     "status": "complete"
   },
   "checks": {
-    "portfolio_nav_rows": 9585,
-    "rebalance_dates": 405,
+    "portfolio_nav_rows": 9610,
+    "rebalance_dates": 406,
     "unresolved_valuations": 0,
     "unresolved_coupon_periods": 0,
-    "coupon_payments": 1175,
-    "coupon_receivable_entries": 1175
+    "coupon_payments": 1178,
+    "coupon_receivable_entries": 1178
   }
 }
