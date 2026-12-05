@@ -139,6 +139,17 @@ def notice_codes(text, codes):
     return sorted(set(found) & set(codes))
 
 
+def is_repurchase_election(title, text):
+    title = re.sub(r"\s+", "", unicodedata.normalize("NFKC", title))
+    body = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
+    # A voluntary election window is distinct from a coupon payment schedule.
+    return (
+        "回购请求权" in title and "申报" in title
+        and "回售申报" in body and "申报期" in body
+        and not re.search("债权登记日|利息登记日|付息登记日|付息日|除息日", body)
+    )
+
+
 def parse_coupon(notice, text, codes, bond_names=None):
     text = re.sub(r"(?m)^[ \t]+\d{1,2}[ \t]+$", "", text)
     text = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
@@ -318,6 +329,10 @@ def sync_corporate_actions(db, start, end, offline=False):
             reviews.append((n["announcementId"], "not_a_convertible_coupon", title, n["source"]))
             return
         text = text_of(n)
+        if is_repurchase_election(title, text):
+            reviews.append((n["announcementId"], "optional_repurchase_election_not_periodic_coupon",
+                            title, n["source"]))
+            return
         observed = notice_codes(re.sub(r"\s+", "", text), codes)
         if "资金到位" in title:
             reviews.append((n["announcementId"], "funding_update_not_payment_schedule", title, n["source"]))
@@ -430,29 +445,50 @@ def connect(path):
     return db
 
 
-def cached(db, source, params, fetch, offline=False, *, cache_empty=True):
+class CacheMiss(ValueError):
+    pass
+
+
+class IncompleteMarketData(ValueError):
+    pass
+
+
+def cached(db, source, params, fetch, offline=False, *, persist=True, validate=None):
     key = source + ":" + json.dumps(params, sort_keys=True, ensure_ascii=True)
-    row = db.execute("SELECT payload FROM cache WHERE key=?", (key,)).fetchone()
+    row = db.execute("SELECT payload FROM cache WHERE key=?", (key,)).fetchone() if persist or offline else None
     if row:
         payload = json.loads(row[0])
-        if cache_empty or payload["rows"] or offline:
-            return pd.DataFrame(payload["rows"], columns=payload["columns"])
+        frame = pd.DataFrame(payload["rows"], columns=payload["columns"])
+        try:
+            if validate is not None:
+                validate(frame)
+        except IncompleteMarketData:
+            if offline:
+                raise
+        else:
+            return frame
     if offline:
-        raise ValueError(f"Offline cache missing: {key}")
-    # API/auth/schema errors propagate. Only a complete response enters the cache.
-    from requests.exceptions import ConnectionError, Timeout, ChunkedEncodingError
+        raise CacheMiss(f"Offline cache missing: {key}")
+
+    from requests.exceptions import ConnectionError, Timeout, ChunkedEncodingError, HTTPError
     for attempt in range(3):
         try:
             frame = fetch(**params)
             break
-        except (ConnectionError, Timeout, ChunkedEncodingError):
+        except (ConnectionError, Timeout, ChunkedEncodingError, HTTPError) as exc:
+            if isinstance(exc, HTTPError) and (
+                exc.response is None or exc.response.status_code not in {429, 500, 502, 503, 504}
+            ):
+                raise
             if attempt == 2:
                 raise
-            print(f"Transport interrupted: {source}; retry {attempt + 1}/2", flush=True)
+            print(f"Provider request interrupted: {source}; retry {attempt + 1}/2", flush=True)
             time.sleep(2 ** attempt)
     if not isinstance(frame, pd.DataFrame):
         raise TypeError(f"{source}: expected DataFrame")
-    if cache_empty or not frame.empty:
+    if validate is not None:
+        validate(frame)
+    if persist:
         payload = {"columns": frame.columns.tolist(), "rows": json.loads(frame.to_json(orient="records", date_format="iso"))}
         with db:
             db.execute("INSERT OR REPLACE INTO cache VALUES (?,?,?,?)",
@@ -462,24 +498,91 @@ def cached(db, source, params, fetch, offline=False, *, cache_empty=True):
     return frame
 
 
-def paged(db, pro, api, params, offline=False):
+def paged(db, pro, api, params, offline=False, *, fresh=False):
     pages, offset, previous = [], 0, None
     while True:
-        # A daily quote request can return empty before its session's data arrives.
-        cache_empty = not (api == "cb_daily" and "trade_date" in params and offset == 0)
         page = cached(db, "tushare." + api, {**params, "limit": 2000, "offset": offset},
                       lambda **kw: pro.query(api, **{k: v for k, v in kw.items() if not k.startswith("_")}),
-                      offline, cache_empty=cache_empty)
+                      offline, persist=not fresh)
         if page.empty:
             break
         signature = page.to_json(orient="records")
         if signature == previous:
             raise ValueError(f"{api}: server repeated a page; pagination cannot be trusted")
         pages.append(page)
-        if len(page) < 2000:
+        # Verify the final offset for new quote data, even if the provider used a smaller page size.
+        if len(page) < 2000 and not fresh:
             break
         previous, offset = signature, offset + len(page)
-    return pd.concat(pages, ignore_index=True).drop_duplicates() if pages else pd.DataFrame(columns=params["fields"].split(","))
+    result = pd.concat(pages, ignore_index=True) if pages else pd.DataFrame(columns=params["fields"].split(","))
+    return result if fresh else result.drop_duplicates()
+
+
+def market_coverage_gaps(frame, minimum, known_codes, required_codes):
+    if not set(FIELDS.split(",")).issubset(frame.columns):
+        raise ValueError("cb_daily is missing required quote fields")
+    unique(frame, ["ts_code", "trade_date"], "market partition")
+    if not set(frame.ts_code).issubset(known_codes):
+        raise ValueError("Market history contains bonds absent from cb_basic")
+    unexpected = set(frame.trade_date) - minimum.keys()
+    if unexpected:
+        raise ValueError(f"Unexpected dates in market partition: {sorted(unexpected)}")
+    numeric = FIELDS.split(",")[2:]
+    if np.isinf(frame[numeric].apply(pd.to_numeric, errors="raise").to_numpy(dtype=float)).any():
+        raise ValueError("Infinite numeric market input")
+    observed = frame.groupby("trade_date").ts_code.agg(set).to_dict()
+    return [date for date, count in sorted(minimum.items())
+            if len(observed.get(date, ())) < count
+            or not required_codes.get(date, set()).issubset(observed.get(date, ()))]
+
+
+def market_partition(db, pro, params, minimum, known_codes, offline=False, *,
+                     historical=False, required_codes=None):
+    required = required_codes or {}
+
+    def gaps(frame):
+        return market_coverage_gaps(frame, minimum, known_codes, required)
+
+    def validate(frame):
+        missing = gaps(frame)
+        if missing:
+            raise IncompleteMarketData(f"Missing or incomplete convertible-bond quotes: {missing}")
+
+    def fetch(**query):
+        # Migrate older closed partitions only after validating all expected sessions.
+        if offline or historical:
+            try:
+                old = paged(db, pro, "cb_daily", query, offline=True)
+            except CacheMiss:
+                if offline:
+                    old = pd.DataFrame(columns=FIELDS.split(","))
+                else:
+                    old = paged(db, pro, "cb_daily", query, fresh=True)
+        else:
+            old = paged(db, pro, "cb_daily", query, fresh=True)
+        missing = gaps(old)
+        if not missing:
+            return old
+
+        parts = [old[~old.trade_date.isin(missing)]]
+        for date in missing:
+            daily = {"trade_date": date, "fields": FIELDS}
+            delays = [0] if offline else ([15, 60] if query.get("trade_date") == date else [0, 15, 60])
+            for delay in delays:
+                if delay:
+                    print(f"Convertible-bond quotes for {date} incomplete; retry in {delay}s", flush=True)
+                    time.sleep(delay)
+                frame = paged(db, pro, "cb_daily", daily, offline, fresh=not offline)
+                if not market_coverage_gaps(frame, {date: minimum[date]}, known_codes, required):
+                    parts.append(frame)
+                    break
+            else:
+                raise IncompleteMarketData(f"Convertible-bond quotes remain incomplete for {date}")
+        return pd.concat(parts, ignore_index=True)
+
+    # The fetch callback honors offline mode via the legacy cache. It can promote an
+    # old complete snapshot locally, but only validated partitions use this key.
+    return cached(db, "tushare.cb_daily.validated", params, fetch, validate=validate)
 
 
 def unique(frame, keys, name):
@@ -575,25 +678,22 @@ def sync(db, start, end, offline=False, reuse_repo=None):
     first = calendar.loc[calendar.cal_date < start, "cal_date"].iloc[-1]
     calendar = calendar[calendar.cal_date >= first]
     calendar.to_sql("calendar", db, if_exists="replace", index=False)
+    known_codes = set(basic.ts_code)
+    listed = basic.list_date.fillna("").astype(str)
+    delisted = basic.delist_date.fillna("").astype(str)
+    # This lower bound tolerates suspensions and stale master records. On the
+    # verified history the observed count exceeded 95% on every session.
+    minimum = {date: max(1, int(np.ceil(.90 * (
+        listed.ne("") & listed.le(date) & (delisted.eq("") | delisted.ge(date))
+    ).sum()))) for date in calendar.cal_date}
     bars = []
     for month in pd.period_range(pd.Timestamp(first), pd.Timestamp(end), freq="M"):
         left, right = max(first, ymd(month.start_time)), min(end, ymd(month.end_time))
-        frame = paged(db, pro, "cb_daily", {"start_date": left, "end_date": right, "fields": FIELDS}, offline)
-        expected = set(calendar.loc[calendar.cal_date.between(left, right), "cal_date"])
-        counts = frame.groupby("trade_date").size()
-        incomplete = expected - set(counts.index)
-        if not counts.empty:
-            incomplete |= set(counts[counts < counts.median() * .8].index)
-        if incomplete:
-            # An empty offset response is not proof that the requested period is complete.
-            # Requery the entire suspect month by date, including any partially returned session.
-            daily_parts = [paged(db, pro, "cb_daily", {"trade_date": d, "fields": FIELDS}, offline)
-                           for d in sorted(expected)]
-            frame = pd.concat(daily_parts, ignore_index=True)
-            found = set(frame.trade_date)
-            if found != expected:
-                raise ValueError(f"Incomplete daily repair: {left}..{right}, "
-                                 f"missing sessions: {sorted(expected - found)}, unexpected sessions: {sorted(found - expected)}")
+        expected = {date: count for date, count in minimum.items() if left <= date <= right}
+        if not expected:
+            continue
+        frame = market_partition(db, pro, {"start_date": left, "end_date": right, "fields": FIELDS},
+                                 expected, known_codes, offline, historical=right[:6] < end[:6])
         bars.append(frame)
         print(f"Daily {left}..{right}: {len(frame):,} rows", flush=True)
     bars = pd.concat(bars, ignore_index=True)
@@ -606,9 +706,9 @@ def sync(db, start, end, offline=False, reuse_repo=None):
             if first <= date <= end:
                 observed = set(pd.read_csv(file, usecols=["ts_code"]).ts_code)
                 if observed - keys.get(date, set()):
-                    fresh = paged(db, pro, "cb_daily", {"trade_date": date, "fields": FIELDS}, offline)
-                    if fresh.empty:
-                        raise ValueError(f"Empty daily cross-check repair: {date}")
+                    fresh = market_partition(db, pro, {"trade_date": date, "fields": FIELDS},
+                                             {date: minimum[date]}, known_codes, offline,
+                                             required_codes={date: observed})
                     repaired.append(fresh)
         if repaired:
             replacements = pd.concat(repaired, ignore_index=True)
@@ -1350,20 +1450,54 @@ def self_test():
             calendar.loc[4, "is_open"] = 0
             cutoff = scheduled_cutoff(datetime.fromisoformat("2026-11-26T20:05:15+00:00"))
             self.assertTrue(week_decision(calendar, cutoff)["should_update"])
-        def test_empty_daily_quote_cache_is_refetched(self):
-            params = {"trade_date": "20261127", "fields": FIELDS}
+        def test_repurchase_election_is_not_an_annual_coupon(self):
+            title = "浙江镇洋发展股份有限公司关于镇洋转债回购请求权或还本付息申报的提示性公告"
+            text = "镇洋转债持有人在相应申报期内进行回售申报，还本付息申报期间为2026年12月17日至12月23日。"
+            self.assertTrue(is_repurchase_election(title, text))
+            self.assertFalse(is_repurchase_election("镇洋转债年度付息公告", text))
+            self.assertFalse(is_repurchase_election(title, text + "债权登记日为2026年12月17日。"))
+            self.assertFalse(is_repurchase_election(title, "待补充申报资料。"))
+
+        def test_partial_daily_quote_cache_is_refetched(self):
+            date = "20261127"
+            params = {"trade_date": date, "fields": FIELDS}
             empty = pd.DataFrame(columns=FIELDS.split(","))
-            quotes = pd.DataFrame([["113052.SH", "20261127", *([100.] * (len(empty.columns) - 2))]],
+            quotes = pd.DataFrame([[code, date, *([100.] * (len(empty.columns) - 2))] for code in ("A", "B")],
                                   columns=empty.columns)
+            partial = quotes.iloc[:1]
             with connect(Path(":memory:")) as db, patch.object(time, "sleep"):
+                cached(db, "tushare.cb_daily", {**params, "offset": 0, "limit": 2000}, lambda **kw: partial)
                 pro = Mock()
-                pro.query.side_effect = [empty, quotes]
-                self.assertTrue(paged(db, pro, "cb_daily", params).empty)
-                self.assertEqual(db.execute("SELECT COUNT(*) FROM cache").fetchone()[0], 0)
-                cached(db, "tushare.cb_daily", {**params, "offset": 0, "limit": 2000}, lambda **kw: empty)
-                pd.testing.assert_frame_equal(paged(db, pro, "cb_daily", params), quotes)
-                pd.testing.assert_frame_equal(paged(db, None, "cb_daily", params, offline=True), quotes)
-                self.assertEqual(pro.query.call_count, 2)
+                pro.query.side_effect = [partial, empty] * 3 + [quotes, empty]
+                with self.assertRaises(IncompleteMarketData):
+                    market_partition(db, pro, params, {date: 2}, {"A", "B"})
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM cache").fetchone()[0], 1)
+                pd.testing.assert_frame_equal(market_partition(db, pro, params, {date: 2}, {"A", "B"}), quotes)
+                pd.testing.assert_frame_equal(
+                    market_partition(db, None, params, {date: 2}, {"A", "B"}, offline=True), quotes)
+                self.assertEqual(pro.query.call_count, 8)
+
+        def test_legacy_month_repairs_only_incomplete_sessions(self):
+            first, second = "20261126", "20261127"
+            params = {"start_date": first, "end_date": second, "fields": FIELDS}
+            schema = FIELDS.split(",")
+            full = pd.DataFrame(
+                [[code, date, *([100.] * (len(schema)-2))]
+                 for date in (first, second) for code in ("A", "B")],
+                columns=schema,
+            )
+            with connect(Path(":memory:")) as db, patch.object(time, "sleep"):
+                cached(db, "tushare.cb_daily", {**params, "offset": 0, "limit": 2000},
+                       lambda **kw: full.iloc[:3])
+                pro = Mock()
+                pro.query.side_effect = [full.iloc[2:], full.iloc[:0]]
+                found = market_partition(db, pro, params, {first: 2, second: 2},
+                                         {"A", "B"}, historical=True)
+                pd.testing.assert_frame_equal(found, full)
+                self.assertEqual([c.kwargs["trade_date"] for c in pro.query.call_args_list],
+                                 [second, second])
+                self.assertEqual(db.execute("SELECT COUNT(*) FROM cache").fetchone()[0], 2)
+
         def test_risk_information_delay(self):
             self.assertEqual(risk_available('20251013','20251013'),'20251014')
             self.assertEqual(risk_available('20251010','20251020'),'20251020')

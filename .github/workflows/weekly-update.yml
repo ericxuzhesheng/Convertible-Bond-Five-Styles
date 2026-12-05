@@ -39,8 +39,10 @@ jobs:
       - uses: actions/cache/restore@v4
         with:
           path: data/research.sqlite
-          key: research-v2-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: research-v2-
+          key: research-v3-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            research-v3-
+            research-v2-
       - name: Check the last trading session
         id: calendar
         env:
@@ -54,6 +56,7 @@ jobs:
           fi
           python strategy.py week-check "${args[@]}"
       - name: Validate and rebuild
+        id: rebuild
         if: steps.calendar.outputs.should_update == 'true' || inputs.force_update == true
         env:
           CUTOFF: ${{ steps.calendar.outputs.date }}
@@ -72,7 +75,7 @@ jobs:
             git push
           fi
       - uses: actions/cache/save@v4
-        if: always() && hashFiles('data/research.sqlite') != ''
+        if: steps.rebuild.outcome == 'success' && hashFiles('data/research.sqlite') != ''
         with:
           path: data/research.sqlite
-          key: research-v2-${{ github.run_id }}-${{ github.run_attempt }}
+          key: research-v3-${{ github.run_id }}-${{ github.run_attempt }}
