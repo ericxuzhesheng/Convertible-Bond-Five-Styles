@@ -142,11 +142,13 @@ def notice_codes(text, codes):
 def is_repurchase_election(title, text):
     title = re.sub(r"\s+", "", unicodedata.normalize("NFKC", title))
     body = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
-    # A voluntary election window is distinct from a coupon payment schedule.
-    return (
-        "回购请求权" in title and "申报" in title
-        and "回售申报" in body and "申报期" in body
-        and not re.search("债权登记日|利息登记日|付息登记日|付息日|除息日", body)
+    if "到期" in title or "回售申报" not in body or "申报期" not in body:
+        return False
+    # 上一付息日 in the accrual formula refers to the previous coupon.
+    if re.search("登记日|(?<!上一)付息日|除息日|兑息日|利息支付日", body):
+        return False
+    return ("回购请求权" in title and "申报" in title) or (
+        "还本付息" in title and "还本付息申报期" in body and "方向为卖出" in body
     )
 
 
@@ -1457,6 +1459,20 @@ def self_test():
             self.assertFalse(is_repurchase_election("镇洋转债年度付息公告", text))
             self.assertFalse(is_repurchase_election(title, text + "债权登记日为2026年12月17日。"))
             self.assertFalse(is_repurchase_election(title, "待补充申报资料。"))
+
+        def test_merger_repayment_requires_holder_election(self):
+            title = "换股吸收合并浙江镇洋发展股份有限公司暨关联交易事项可转债还本付息公告"
+            text = ("从上一付息日计至兑付日的实际日历天数。持有人应在还本付息申报期内，"
+                    "通过交易系统进行“回售申报”，方向为卖出。可部分申报卖出。"
+                    "还本付息金额为100.79元人民币/张，资金发放日为2026年12月28日。")
+            self.assertTrue(is_repurchase_election(title, text))
+            self.assertFalse(is_repurchase_election(title, text.replace("回售申报", "交易")))
+            self.assertFalse(is_repurchase_election(title, text.replace("方向为卖出", "")))
+            self.assertFalse(is_repurchase_election("镇洋转债到期还本付息公告", text))
+            self.assertFalse(is_repurchase_election("镇洋转债年度付息公告", text))
+            for label in ("债权登记日", "付息日", "除息日"):
+                with self.subTest(label=label):
+                    self.assertFalse(is_repurchase_election(title, text + label + "为2026年12月28日。"))
 
         def test_partial_daily_quote_cache_is_refetched(self):
             date = "20261127"
