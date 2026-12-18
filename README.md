@@ -10,7 +10,7 @@
   <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python 3.12+">
   <img src="https://img.shields.io/badge/数据存储-SQLite-003B57?style=for-the-badge&logo=sqlite&logoColor=white" alt="SQLite">
   <img src="https://img.shields.io/badge/策略-五类转债风格-F2C94C?style=for-the-badge" alt="Five convertible-bond styles">
-  <img src="https://img.shields.io/badge/数据截止-2026--12--11-4CAF50?style=for-the-badge" alt="Data through 2026-12-11">
+  <img src="https://img.shields.io/badge/数据截止-2026--12--18-4CAF50?style=for-the-badge" alt="Data through 2026-12-18">
   <img src="https://img.shields.io/badge/调仓频率-周度-9B51E0?style=for-the-badge" alt="Weekly rebalancing">
 </p>
 
@@ -65,18 +65,18 @@
 ### 全区间表现
 
 <!-- RESULTS_ZH:START -->
-共同区间为 **2019-01-02—2026-12-11**，共 **1,927 个交易日、407 个正常建仓/调仓日**。组合计入税前票息及已识别赎回，扣除单边 5bp 交易摩擦；年化按 252 个交易日计算。
+共同区间为 **2019-01-02—2026-12-18**，共 **1,932 个交易日、408 个正常建仓/调仓日**。组合计入税前票息及已识别赎回，扣除单边 5bp 交易摩擦；年化按 252 个交易日计算。
 
 | 组合 | 累计收益 | 年化收益 | 年化波动率 | 最大回撤 |
 |---|---:|---:|---:|---:|
-| 偏股型 | 502.94% | 26.48% | 23.50% | -31.89% |
-| 偏债型 | 103.40% | 9.73% | 7.47% | -16.47% |
-| 低价 | 107.17% | 9.99% | 8.40% | -19.95% |
-| 双低 | 335.24% | 21.21% | 13.43% | -23.33% |
-| 平衡型 | 67.67% | 6.99% | 13.71% | -27.77% |
-| 中证转债指数（000832.CSI） | 54.51% | 5.86% | 10.65% | -21.85% |
+| 偏股型 | 489.36% | 26.03% | 23.48% | -31.89% |
+| 偏债型 | 99.09% | 9.40% | 7.49% | -16.47% |
+| 低价 | 103.07% | 9.68% | 8.41% | -19.95% |
+| 双低 | 325.96% | 20.81% | 13.43% | -23.33% |
+| 平衡型 | 62.64% | 6.55% | 13.71% | -27.77% |
+| 中证转债指数（000832.CSI） | 51.29% | 5.55% | 10.65% | -21.85% |
 
-已核验 9,635 条组合日净值、1,178 笔票息到账。持仓票息期间与估值未解决记录均为 0。
+已核验 9,660 条组合日净值、1,179 笔票息到账。持仓票息期间与估值未解决记录均为 0。
 <!-- RESULTS_ZH:END -->
 
 [组合指标](examples/metrics.csv) · [年度收益](examples/annual_returns.csv) · [数据覆盖](examples/coverage.csv) · [运行参数与来源](examples/run.json)
@@ -129,13 +129,13 @@ Tushare 提供历史行情、估值、转股余额公告、交易日历、股票
 
 ```powershell
 python -m pip install -r requirements.txt
-python strategy.py run --start 20190101 --end 20261211
+python strategy.py run --start 20190101 --end 20261218
 ```
 
 已有数据库时可单独重算；相同参数在线运行成功后，可离线重现：
 
 ```powershell
-python strategy.py research --start 20190101 --end 20261211 --offline
+python strategy.py research --start 20190101 --end 20261218 --offline
 python strategy.py self-test
 ```
 
@@ -206,18 +206,18 @@ Risk screening precedes ranking. Known underlying ST/delisting status, announced
 One-way friction is **5bp**. Suspended holdings cannot be sold; confirmed suspensions carry the last mark, and resumed quotations capture the price jump. Identified redemptions become receivables and then cash on the relevant dates. Unexplained marks invalidate subsequent performance rather than being replaced by assumed par recovery.
 
 <!-- RESULTS_EN:START -->
-Common interval: **2019-01-02 to 2026-12-11**, **1,927 sessions and 407 initial-entry/rebalance dates**. Portfolios include gross coupons and identified redemptions, net of 5bp one-way friction; annualization uses 252 sessions.
+Common interval: **2019-01-02 to 2026-12-18**, **1,932 sessions and 408 initial-entry/rebalance dates**. Portfolios include gross coupons and identified redemptions, net of 5bp one-way friction; annualization uses 252 sessions.
 
 | Portfolio | Cumulative return | Annualized return | Annualized volatility | Max drawdown |
 |---|---:|---:|---:|---:|
-| Equity-like | 502.94% | 26.48% | 23.50% | -31.89% |
-| Bond-like | 103.40% | 9.73% | 7.47% | -16.47% |
-| Low-price | 107.17% | 9.99% | 8.40% | -19.95% |
-| Double-low | 335.24% | 21.21% | 13.43% | -23.33% |
-| Balanced | 67.67% | 6.99% | 13.71% | -27.77% |
-| CSI Convertible Bond (000832.CSI) | 54.51% | 5.86% | 10.65% | -21.85% |
+| Equity-like | 489.36% | 26.03% | 23.48% | -31.89% |
+| Bond-like | 99.09% | 9.40% | 7.49% | -16.47% |
+| Low-price | 103.07% | 9.68% | 8.41% | -19.95% |
+| Double-low | 325.96% | 20.81% | 13.43% | -23.33% |
+| Balanced | 62.64% | 6.55% | 13.71% | -27.77% |
+| CSI Convertible Bond (000832.CSI) | 51.29% | 5.55% | 10.65% | -21.85% |
 
-Validated 9,635 portfolio-day NAVs and 1,178 coupon payments. No unresolved held coupon periods or valuation entries remain.
+Validated 9,660 portfolio-day NAVs and 1,179 coupon payments. No unresolved held coupon periods or valuation entries remain.
 <!-- RESULTS_EN:END -->
 
 [Portfolio metrics](examples/metrics.csv) · [Annual returns](examples/annual_returns.csv) · [Coverage](examples/coverage.csv) · [Run parameters and sources](examples/run.json)
@@ -258,8 +258,8 @@ Use Python 3.12+, install [requirements.txt](requirements.txt), and set `TUSHARE
 
 ```powershell
 python -m pip install -r requirements.txt
-python strategy.py run --start 20190101 --end 20261211
-python strategy.py research --start 20190101 --end 20261211 --offline
+python strategy.py run --start 20190101 --end 20261218
+python strategy.py research --start 20190101 --end 20261218 --offline
 python strategy.py self-test
 ```
 
