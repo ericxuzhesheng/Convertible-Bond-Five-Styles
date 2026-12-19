@@ -282,3 +282,7 @@ Remaining limitations concern execution realism, investor-specific taxes and his
 - [Northeast Securities — Convertible Bond Research Framework](https://github.com/ericxuzhesheng/Convertible-Bond-Pricing-Research/blob/main/report/Northeast_Securities_Convertible_Bond_Research_Framework_Theory_to_Strategy_20240823.pdf)
 - [Tushare daily CB data](https://tushare.pro/document/2?doc_id=187) · [Bond master](https://tushare.pro/document/2?doc_id=185) · [Conversion and balance disclosures](https://tushare.pro/document/2?doc_id=247) · [Name changes](https://tushare.pro/document/2?doc_id=100)
 - [AKShare bond data](https://akshare.akfamily.xyz/data/bond/bond.html)
+
+## 同花顺数据对账
+
+将最近 6 个交易日的中证转债指数（000832）收益与同花顺对账。标的无法唯一识别时记录错误。日收益和窗口累计收益超过 10 bp 标记复核。缺数、差异和接口错误会单独记录。现有数据源和研究结果仅由原流程更新。配置 Actions Secret `HITHINK_FINANCE_API_KEY` 后，检查结果见工作流的 `hithink-cross-check` 产物。缺少凭据时报告 `skipped`。
