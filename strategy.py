@@ -142,10 +142,14 @@ def notice_codes(text, codes):
 def is_repurchase_election(title, text):
     title = re.sub(r"\s+", "", unicodedata.normalize("NFKC", title))
     body = re.sub(r"\s+", "", unicodedata.normalize("NFKC", text))
-    if "到期" in title or "回售申报" not in body or "申报期" not in body:
+    if "到期" in title:
         return False
     # 上一付息日 in the accrual formula refers to the previous coupon.
     if re.search("登记日|(?<!上一)付息日|除息日|兑息日|利息支付日", body):
+        return False
+    if "还本付息申报结果" in title or "还本付息清算与交割" in title:
+        return "有效申报的回售数量" in body or "还本付息有效申报结果" in body
+    if "回售申报" not in body or "申报期" not in body:
         return False
     return ("回购请求权" in title and "申报" in title) or (
         "还本付息" in title and "还本付息申报期" in body and "方向为卖出" in body
@@ -1474,6 +1478,18 @@ def self_test():
                 with self.subTest(label=label):
                     self.assertFalse(is_repurchase_election(title, text + label + "为2026年12月28日。"))
 
+        def test_repurchase_results_and_settlement_require_election_evidence(self):
+            for title, text in [
+                ("可转债还本付息申报结果的公告", "有效申报的回售数量1,040张。"),
+                ("可转债还本付息清算与交割的提示性公告", "有效申报的回售数量1,040张。"),
+                ("可转债还本付息清算与交割结果的公告", "根据还本付息有效申报结果办理相关清算手续。"),
+            ]:
+                with self.subTest(title=title):
+                    self.assertTrue(is_repurchase_election(title, text))
+                    self.assertFalse(is_repurchase_election(title, "资金已完成发放。"))
+                    self.assertFalse(is_repurchase_election(title, text + "另行公布债权登记日。"))
+                    self.assertFalse(is_repurchase_election("到期" + title, text))
+
         def test_partial_daily_quote_cache_is_refetched(self):
             date = "20261127"
             params = {"trade_date": date, "fields": FIELDS}
@@ -1651,6 +1667,11 @@ def main():
     with connect(args.db) as db:
         if args.command == "week-check":
             decision = check_week(db, args.end, args.offline)
+            if args.scheduled and decision["should_update"]:
+                published = json.loads((ROOT / "examples/run.json").read_text(encoding="utf-8"))
+                if published["end"] == args.end:
+                    print(f"Already published through {args.end}, skipping scheduled rebuild.")
+                    decision["should_update"] = False
             if os.environ.get("GITHUB_OUTPUT"):
                 with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                     output.write(f"date={decision['date']}\nshould_update={str(decision['should_update']).lower()}\n")
